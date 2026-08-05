@@ -3,9 +3,14 @@ import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfig } from './config.js';
-import { fetchLeague, EspnError } from './espn/client.js';
+import { fetchLeague, fetchPlayers, EspnError } from './espn/client.js';
 import { parseLeague } from './espn/parse.js';
-import { loadPlayerCache, type PlayerStore } from './espn/players.js';
+import {
+  loadPlayerCache,
+  parsePlayers,
+  savePlayerCache,
+  PlayerStore,
+} from './espn/players.js';
 import type { LeagueInfo } from './espn/parse.js';
 import { DraftState } from './draft/state.js';
 import { Poller } from './draft/poller.js';
@@ -56,15 +61,51 @@ async function bootstrapLeague(): Promise<LeagueInfo> {
   }
 }
 
-async function main(): Promise<void> {
-  const players: PlayerStore = await loadPlayerCache();
-  if (players.size === 0) {
-    console.warn(
-      '[boot] Player cache is empty — picks will show ids instead of names. Run `npm run cache:players`.',
-    );
-  } else {
-    console.log(`[boot] Player cache: ${players.size} players`);
+/**
+ * Loads the player cache, fetching it from ESPN if it isn't on disk.
+ *
+ * The cache is gitignored, so a freshly deployed container starts without one
+ * and every pick would render as a bare numeric id. Self-healing here means
+ * deploying is just "push"; there's no remember-to-run-this step standing
+ * between a new container and a working board.
+ */
+async function loadPlayers(): Promise<PlayerStore> {
+  const cached = await loadPlayerCache();
+  if (cached.size > 0) {
+    console.log(`[boot] Player cache: ${cached.size} players`);
+    return cached;
   }
+
+  console.log('[boot] No player cache found — fetching from ESPN...');
+  try {
+    const players = parsePlayers(await fetchPlayers(creds));
+    if (players.length === 0) throw new Error('ESPN returned no players');
+
+    // Best-effort persist: a read-only filesystem shouldn't cost us the names
+    // we already have in memory.
+    await savePlayerCache(players).catch((error: unknown) => {
+      console.warn(
+        `[boot] Could not write the player cache: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    });
+
+    console.log(`[boot] Fetched ${players.length} players`);
+    return new PlayerStore(players);
+  } catch (error) {
+    console.warn(
+      `[boot] Could not fetch players: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+    console.warn('[boot] Picks will show ids until `npm run cache:players` succeeds.');
+    return new PlayerStore([]);
+  }
+}
+
+async function main(): Promise<void> {
+  const players = await loadPlayers();
 
   const league = await bootstrapLeague();
   const state = new DraftState(league);

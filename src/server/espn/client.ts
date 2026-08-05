@@ -1,6 +1,14 @@
 import type { EspnLeagueResponse, EspnPlayersResponse } from './types.js';
 
-const BASE = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons';
+/**
+ * ESPN's read endpoint, overridable so the replay harness can point the whole
+ * app at a local mock. Being able to exercise the real poll loop against
+ * scripted data is what makes it possible to rehearse a draft without waiting
+ * for one to happen.
+ */
+const BASE =
+  process.env.ESPN_BASE_URL ??
+  'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons';
 
 export interface EspnCredentials {
   leagueId: string;

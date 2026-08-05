@@ -1,0 +1,45 @@
+# Fly.io deployment.
+#
+#   fly launch --no-deploy          # once, to claim an app name
+#   fly secrets set LEAGUE_ID=... ESPN_SWID='{...}' ESPN_S2=... PARTY_PASSCODE=...
+#   fly deploy
+#
+# Rename `app` to whatever `fly launch` gives you.
+
+app = "draft-war-room"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "3000"
+  SEASON = "2026"
+  POLL_INTERVAL_MS = "3000"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+
+  # The poller must keep running between picks and the WebSocket has to stay
+  # open, so the machine must never be suspended or stopped. This is the one
+  # setting that would quietly break the board mid-draft if it were wrong.
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "connections"
+    hard_limit = 200
+    soft_limit = 150
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "15s"
+    method = "GET"
+    path = "/api/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

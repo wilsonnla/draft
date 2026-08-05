@@ -99,6 +99,15 @@ export interface DraftSnapshot {
   /** Team ids in round-1 pick order. */
   draftOrder: number[];
   snake: boolean;
+  /**
+   * League pick clock in seconds, or null if unset.
+   *
+   * ESPN does not expose the live deadline for the current pick, so the board
+   * derives its countdown from this plus the time the last pick landed. That
+   * makes it an estimate, not ESPN's authoritative clock — close enough to
+   * build tension in the room, not something to argue over.
+   */
+  pickTimerSec: number | null;
   onTheClock: OnTheClock | null;
   scarcity: PositionScarcity[];
   /** Human-readable run alert, e.g. "4 RBs gone in the last 6 picks". */

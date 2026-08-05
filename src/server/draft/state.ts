@@ -9,7 +9,12 @@ import type {
 } from '../../shared/types.js';
 import { POSITIONS } from '../../shared/types.js';
 import type { LeagueInfo } from '../espn/parse.js';
-import { onDeckAfter, roundForOverall, roundPickForOverall, teamForOverall } from './order.js';
+import {
+  onDeckAfter,
+  roundForOverall,
+  roundPickForOverall,
+  teamForOverall,
+} from '../../shared/order.js';
 
 /** Window of recent picks used to detect a positional run. */
 const RUN_WINDOW = 8;
@@ -241,6 +246,7 @@ export class DraftState {
       totalPicks: this.league.totalPicks,
       draftOrder: this.league.draftOrder,
       snake: this.league.snake,
+      pickTimerSec: this.league.timePerSelectionSec,
       onTheClock:
         onTheClockTeam === null
           ? null
