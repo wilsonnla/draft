@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.local
+*.log
+
+# Cached ESPN player metadata — regenerate with `npm run cache:players`
+data/players.json
+
+# League-specific config (may contain manager names / private notes)
+data/config.json
