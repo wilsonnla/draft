@@ -30,6 +30,18 @@ export function Admin() {
   const [suggestions, setSuggestions] = useState<Player[]>([]);
   const searchSeq = useRef(0);
 
+  // Point the selector at whoever is on the clock while it is still empty.
+  //
+  // Recording a pick advances it, so this only ever fires for the first pick
+  // entered in a session — which is exactly the moment it matters. Otherwise
+  // falling back to manual mid-draft means the first thing you do, with the
+  // room watching, is hunt for the right manager in a dropdown that is ordered
+  // by team id rather than by who is up.
+  useEffect(() => {
+    if (teamId !== '' || !snapshot?.onTheClock) return;
+    setTeamId(snapshot.onTheClock.teamId);
+  }, [snapshot, teamId]);
+
   // Debounced player search for the manual-entry box.
   useEffect(() => {
     const term = query.trim();
