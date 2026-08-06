@@ -128,6 +128,121 @@ describe('parseLeague — degraded responses', () => {
   });
 });
 
+/**
+ * Draft order decides which manager each board column belongs to. Getting it
+ * wrong is silent — every column is labelled with a real team, just the wrong
+ * one — so these lock down where the order comes from and, more importantly,
+ * when we refuse to guess.
+ */
+describe('parseLeague — draft order', () => {
+  const TEAMS = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }];
+
+  /** Round-1 slots in true order 3,1,4,2, plus a snaked round 2. */
+  const SLOTS = {
+    picks: [
+      { overallPickNumber: 1, roundId: 1, roundPickNumber: 1, teamId: 3, playerId: -1 },
+      { overallPickNumber: 2, roundId: 1, roundPickNumber: 2, teamId: 1, playerId: -1 },
+      { overallPickNumber: 3, roundId: 1, roundPickNumber: 3, teamId: 4, playerId: -1 },
+      { overallPickNumber: 4, roundId: 1, roundPickNumber: 4, teamId: 2, playerId: -1 },
+      { overallPickNumber: 5, roundId: 2, roundPickNumber: 1, teamId: 2, playerId: -1 },
+      { overallPickNumber: 6, roundId: 2, roundPickNumber: 2, teamId: 4, playerId: -1 },
+    ],
+  };
+
+  it('recovers the order from round-1 slots when pickOrder is empty', () => {
+    // ESPN reports an empty pickOrder for a draft it has not scheduled, but
+    // the pick slots already carry the real order.
+    const league = parseLeague(
+      { teams: TEAMS, draftDetail: SLOTS, settings: { draftSettings: { pickOrder: [] } } },
+      2026,
+    );
+    expect(league.draftOrder).toEqual([3, 1, 4, 2]);
+  });
+
+  it('reads only round 1, not the reversed round that follows it', () => {
+    const league = parseLeague({ teams: TEAMS, draftDetail: SLOTS }, 2026);
+    expect(league.draftOrder).toEqual([3, 1, 4, 2]);
+  });
+
+  it('orders by slot number rather than response order', () => {
+    const shuffled = { picks: [...SLOTS.picks].reverse() };
+    const league = parseLeague({ teams: TEAMS, draftDetail: shuffled }, 2026);
+    expect(league.draftOrder).toEqual([3, 1, 4, 2]);
+  });
+
+  it('prefers a complete stated pickOrder over the slots', () => {
+    const league = parseLeague(
+      { teams: TEAMS, draftDetail: SLOTS, settings: { draftSettings: { pickOrder: [4, 3, 2, 1] } } },
+      2026,
+    );
+    expect(league.draftOrder).toEqual([4, 3, 2, 1]);
+  });
+
+  it('ignores a stated pickOrder that is missing teams', () => {
+    // A short order would collapse the grid to fewer columns than there are
+    // teams and throw off every snake calculation downstream.
+    const league = parseLeague(
+      { teams: TEAMS, draftDetail: SLOTS, settings: { draftSettings: { pickOrder: [4, 3] } } },
+      2026,
+    );
+    expect(league.draftOrder).toEqual([3, 1, 4, 2]);
+  });
+
+  it('falls back to team id order when round 1 is incomplete', () => {
+    const partial = { picks: SLOTS.picks.slice(0, 2) };
+    const league = parseLeague({ teams: TEAMS, draftDetail: partial }, 2026);
+    expect(league.draftOrder).toEqual([1, 2, 3, 4]);
+  });
+
+  it('falls back to team id order when round 1 names a team twice', () => {
+    const duplicated = {
+      picks: [
+        { overallPickNumber: 1, roundId: 1, roundPickNumber: 1, teamId: 3, playerId: -1 },
+        { overallPickNumber: 2, roundId: 1, roundPickNumber: 2, teamId: 3, playerId: -1 },
+        { overallPickNumber: 3, roundId: 1, roundPickNumber: 3, teamId: 4, playerId: -1 },
+        { overallPickNumber: 4, roundId: 1, roundPickNumber: 4, teamId: 2, playerId: -1 },
+      ],
+    };
+    const league = parseLeague({ teams: TEAMS, draftDetail: duplicated }, 2026);
+    expect(league.draftOrder).toEqual([1, 2, 3, 4]);
+  });
+
+  it('falls back to team id order when a slot names a team the league lacks', () => {
+    const foreign = {
+      picks: [
+        { overallPickNumber: 1, roundId: 1, roundPickNumber: 1, teamId: 3, playerId: -1 },
+        { overallPickNumber: 2, roundId: 1, roundPickNumber: 2, teamId: 1, playerId: -1 },
+        { overallPickNumber: 3, roundId: 1, roundPickNumber: 3, teamId: 4, playerId: -1 },
+        { overallPickNumber: 4, roundId: 1, roundPickNumber: 4, teamId: 99, playerId: -1 },
+      ],
+    };
+    const league = parseLeague({ teams: TEAMS, draftDetail: foreign }, 2026);
+    expect(league.draftOrder).toEqual([1, 2, 3, 4]);
+  });
+
+  /** The exact shape our league returns, as a regression guard. */
+  it('matches the real league: order 6,3,5,1,4,2 from either source', () => {
+    const teams = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, { id: 5 }, { id: 6 }];
+    const realOrder = [6, 3, 5, 1, 4, 2];
+    const picks = realOrder.map((teamId, i) => ({
+      overallPickNumber: i + 1,
+      roundId: 1,
+      roundPickNumber: i + 1,
+      teamId,
+      playerId: -1,
+    }));
+
+    const stated = parseLeague(
+      { teams, draftDetail: { picks }, settings: { draftSettings: { pickOrder: realOrder } } },
+      2026,
+    );
+    const derived = parseLeague({ teams, draftDetail: { picks } }, 2026);
+
+    expect(stated.draftOrder).toEqual(realOrder);
+    expect(derived.draftOrder).toEqual(realOrder);
+  });
+});
+
 describe('parsePicks', () => {
   const players = new PlayerStore([
     { id: 100, name: 'Star Back', position: 'RB', proTeam: 'SF', rank: 1 },
@@ -200,6 +315,61 @@ describe('parsePicks', () => {
   it('returns nothing for a draft that has not started', () => {
     expect(parsePicks({ draftDetail: { picks: [] } }, players, 0, 12)).toEqual([]);
     expect(parsePicks({}, players, 0, 12)).toEqual([]);
+  });
+
+  /**
+   * ESPN pre-creates a pick object for every slot in the draft as soon as an
+   * order exists, using `playerId: -1` until the pick is actually made. Our
+   * real league returned 126 of these for a draft nobody had started.
+   */
+  it('ignores the empty slots ESPN pre-creates before the draft', () => {
+    const unstarted: EspnLeagueResponse = {
+      draftDetail: {
+        drafted: false,
+        inProgress: false,
+        picks: [
+          { overallPickNumber: 1, roundId: 1, roundPickNumber: 1, teamId: 6, playerId: -1 },
+          { overallPickNumber: 2, roundId: 1, roundPickNumber: 2, teamId: 3, playerId: -1 },
+          { overallPickNumber: 3, roundId: 1, roundPickNumber: 3, teamId: 5, playerId: -1 },
+        ],
+      },
+    };
+    expect(parsePicks(unstarted, players, 0, 6)).toEqual([]);
+  });
+
+  it('keeps real picks and drops the slots still waiting, mid-draft', () => {
+    const midDraft: EspnLeagueResponse = {
+      draftDetail: {
+        inProgress: true,
+        picks: [
+          { overallPickNumber: 1, roundId: 1, roundPickNumber: 1, teamId: 6, playerId: 100 },
+          { overallPickNumber: 2, roundId: 1, roundPickNumber: 2, teamId: 3, playerId: 200 },
+          { overallPickNumber: 3, roundId: 1, roundPickNumber: 3, teamId: 5, playerId: -1 },
+          { overallPickNumber: 4, roundId: 1, roundPickNumber: 4, teamId: 1, playerId: -1 },
+        ],
+      },
+    };
+    const picks = parsePicks(midDraft, players, 0, 6);
+    expect(picks.map((p) => p.overall)).toEqual([1, 2]);
+  });
+
+  it('treats playerId 0 as an empty slot too', () => {
+    const zeroed: EspnLeagueResponse = {
+      draftDetail: { picks: [{ overallPickNumber: 1, teamId: 1, playerId: 0 }] },
+    };
+    expect(parsePicks(zeroed, players, 0, 6)).toEqual([]);
+  });
+
+  /**
+   * The distinction that matters: an empty slot is a pick that has not
+   * happened, while an unrecognised player id is a pick that has. Dropping the
+   * second would leave a hole in the board mid-draft.
+   */
+  it('keeps a pick whose player is merely absent from the cache', () => {
+    const offCache: EspnLeagueResponse = {
+      draftDetail: { picks: [{ overallPickNumber: 1, teamId: 1, playerId: 987654 }] },
+    };
+    expect(parsePicks(offCache, players, 0, 6)).toHaveLength(1);
   });
 });
 

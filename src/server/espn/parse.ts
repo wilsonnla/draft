@@ -20,6 +20,47 @@ export interface LeagueInfo {
 /** ESPN lineup slot ids that do not consume a draft pick. */
 const NON_DRAFTED_SLOTS = new Set([21 /* IR */]);
 
+/**
+ * True when a raw pick is an empty slot rather than a selection that happened.
+ *
+ * Once a draft order exists, ESPN pre-creates a pick object for every slot in
+ * the draft — 6 teams x 21 rounds = 126 of them — and fills in `playerId` as
+ * each pick is actually made. Until then the slot carries `playerId: -1`.
+ * Treating those as real picks would open the board with a full grid of
+ * "Unknown player" rows before anyone has drafted anybody.
+ */
+function isEmptySlot(playerId: number): boolean {
+  return playerId <= 0;
+}
+
+/**
+ * Reconstructs round-1 pick order from the pre-created pick slots.
+ *
+ * Returns null unless the slots name every team exactly once, since a partial
+ * or duplicated round 1 would produce a draft order that quietly mislabels
+ * board columns — worse than admitting we do not know and falling back.
+ */
+function orderFromRoundOneSlots(
+  raw: EspnLeagueResponse,
+  teams: readonly Team[],
+): number[] | null {
+  const slots = (raw.draftDetail?.picks ?? [])
+    .filter((p) => p.roundId === 1 && typeof p.roundPickNumber === 'number')
+    .sort((a, b) => (a.roundPickNumber ?? 0) - (b.roundPickNumber ?? 0));
+
+  const order: number[] = [];
+  const seen = new Set<number>();
+  for (const slot of slots) {
+    if (typeof slot.teamId !== 'number') return null;
+    if (seen.has(slot.teamId)) return null;
+    if (!teams.some((t) => t.id === slot.teamId)) return null;
+    seen.add(slot.teamId);
+    order.push(slot.teamId);
+  }
+
+  return order.length === teams.length && teams.length > 0 ? order : null;
+}
+
 function teamName(raw: { name?: string; location?: string; nickname?: string }): string {
   if (raw.name && raw.name.trim()) return raw.name.trim();
   // Older ESPN payloads split the team name across two fields.
@@ -57,12 +98,27 @@ export function parseLeague(raw: EspnLeagueResponse, season: number): LeagueInfo
       };
     });
 
-  // Prefer ESPN's stated pick order; fall back to team id order so a league
-  // that has not set its order yet still renders a sensible grid.
-  const pickOrder = (draftSettings.pickOrder ?? []).filter((id) =>
+  // Draft order decides which team each board column belongs to, so a wrong
+  // answer here is both catastrophic and hard to spot — every column would be
+  // labelled with the wrong manager, plausibly enough that nobody notices.
+  // Three sources, most to least trustworthy:
+  //   1. ESPN's stated pick order, but only if it names every team exactly
+  //      once. A partial order would collapse the grid to fewer columns than
+  //      there are teams and throw off all the snake math downstream.
+  //   2. The round-1 pick slots, which carry the real order even when
+  //      `pickOrder` comes back empty (as it does for an unscheduled draft).
+  //   3. Team id order — not the real order, but a grid that draws.
+  const statedOrder = (draftSettings.pickOrder ?? []).filter((id) =>
     teams.some((t) => t.id === id),
   );
-  const draftOrder = pickOrder.length > 0 ? pickOrder : teams.map((t) => t.id);
+  const statedIsComplete =
+    teams.length > 0 &&
+    statedOrder.length === teams.length &&
+    new Set(statedOrder).size === teams.length;
+
+  const draftOrder = statedIsComplete
+    ? statedOrder
+    : (orderFromRoundOneSlots(raw, teams) ?? teams.map((t) => t.id));
 
   const slotCounts = settings.rosterSettings?.lineupSlotCounts ?? {};
   let totalRounds = 0;
@@ -94,6 +150,10 @@ export function parseLeague(raw: EspnLeagueResponse, season: number): LeagueInfo
  * Picks missing an overall number are dropped rather than guessed at: overall
  * pick number is the identity we dedupe on, so a fabricated one would risk the
  * same pick being announced twice on the board.
+ *
+ * Empty slots are dropped too (see `isEmptySlot`). A pick whose player is
+ * merely absent from the local cache is kept: that pick genuinely happened, and
+ * showing it with a placeholder name beats dropping it off the board entirely.
  */
 export function parsePicks(
   raw: EspnLeagueResponse,
@@ -107,6 +167,7 @@ export function parsePicks(
   for (const rp of rawPicks) {
     if (typeof rp.overallPickNumber !== 'number' || rp.overallPickNumber <= 0) continue;
     if (typeof rp.teamId !== 'number' || typeof rp.playerId !== 'number') continue;
+    if (isEmptySlot(rp.playerId)) continue;
 
     const player = players.get(rp.playerId);
     const overall = rp.overallPickNumber;

@@ -83,12 +83,21 @@ endpoint updates promptly during a live draft. You can exercise everything
 except that with the built-in mock:
 
 ```bash
-# terminal 1 — a fake ESPN that drips out picks
-npx tsx scripts/mock-espn.ts --speed 6
+# terminal 1 — a fake ESPN shaped like our league, that drips out picks
+npx tsx scripts/mock-espn.ts --teams 6 --rounds 21 --speed 6
+
+# terminal 2 — a throwaway player cache matching the mock's synthetic ids
+ESPN_BASE_URL=http://localhost:3100/apis/v3/games/ffl/seasons \
+  LEAGUE_ID=1234567 PLAYER_CACHE_PATH=data/players.mock.json npm run cache:players
 
 # terminal 2 — point the real app at it
-ESPN_BASE_URL=http://localhost:3100/apis/v3/games/ffl/seasons npm run dev
+ESPN_BASE_URL=http://localhost:3100/apis/v3/games/ffl/seasons \
+  LEAGUE_ID=1234567 PLAYER_CACHE_PATH=data/players.mock.json npm run dev
 ```
+
+`PLAYER_CACHE_PATH` matters: the mock hands out its own player ids, so caching
+them at the default path would overwrite the real cache with fake players — and
+you would not notice until draft night, when every pick renders as a bare id.
 
 This runs the real poll loop, real diffing, real WebSocket fanout and the real
 board — only the upstream data is synthetic. Use it to practise the manual-mode
@@ -99,7 +108,14 @@ It can also break on purpose, which is the part worth rehearsing:
 ```bash
 npx tsx scripts/mock-espn.ts --fail-after 20    # ESPN starts returning 500s
 npx tsx scripts/mock-espn.ts --stall-after 15   # picks stop arriving
+npx tsx scripts/mock-espn.ts --stall-after 0    # the board as the party starts
+npx tsx scripts/mock-espn.ts --no-pick-order    # ESPN hides the draft order
 ```
+
+The mock deliberately mirrors two things real ESPN does that are easy to get
+wrong: it pre-creates an empty slot for every pick in the draft (126 of them,
+with `playerId: -1`) before anyone has drafted, and it drafts in an order that
+is *not* team-id order.
 
 **Still worth doing once for real:** join an ESPN mock draft early in the week
 and run `npm run verify:espn` while it's in progress. That's the only way to

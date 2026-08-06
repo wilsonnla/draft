@@ -4,7 +4,16 @@ import type { Player } from '../../shared/types.js';
 import type { EspnPlayersResponse } from './types.js';
 import { positionFromId, proTeamFromId } from './maps.js';
 
-export const PLAYER_CACHE_PATH = resolve(process.cwd(), 'data/players.json');
+/**
+ * Overridable so a mock rehearsal can keep its own throwaway cache. Without
+ * that, pointing `cache:players` at the mock overwrites the real cache with
+ * synthetic players — and you would not find out until draft night, when every
+ * pick on the board renders as a bare numeric id.
+ */
+export const PLAYER_CACHE_PATH = resolve(
+  process.cwd(),
+  process.env.PLAYER_CACHE_PATH ?? 'data/players.json',
+);
 
 export function parsePlayers(raw: EspnPlayersResponse): Player[] {
   const entries = raw.players ?? [];
