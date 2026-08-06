@@ -1,6 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import { resolve } from 'node:path';
 import { loadConfig } from './config.js';
 import { fetchLeague, fetchPlayers, EspnError } from './espn/client.js';
@@ -102,6 +103,36 @@ async function loadPlayers(): Promise<PlayerStore> {
     console.warn('[boot] Picks will show ids until `npm run cache:players` succeeds.');
     return new PlayerStore([]);
   }
+}
+
+/**
+ * This machine's address on the local network, or null if it can't be found.
+ *
+ * Prefers a private-range IPv4, which is what a house wifi hands out. VPNs and
+ * container bridges also show up here, so an address that isn't in a private
+ * range is more likely to be a tunnel than the wifi and is skipped.
+ */
+function lanAddress(): string | null {
+  const candidates: string[] = [];
+
+  for (const addresses of Object.values(networkInterfaces())) {
+    for (const address of addresses ?? []) {
+      if (address.family !== 'IPv4' || address.internal) continue;
+      const ip = address.address;
+      if (
+        ip.startsWith('192.168.') ||
+        ip.startsWith('10.') ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(ip)
+      ) {
+        candidates.push(ip);
+      }
+    }
+  }
+
+  // 192.168.x is the most likely home wifi range, so let it win over a
+  // 10.x address that is more often a VPN or corporate network.
+  candidates.sort((a, b) => Number(b.startsWith('192.168.')) - Number(a.startsWith('192.168.')));
+  return candidates[0] ?? null;
 }
 
 async function main(): Promise<void> {
@@ -254,10 +285,20 @@ async function main(): Promise<void> {
   }
 
   server.listen(config.port, () => {
-    console.log(`[boot] War room listening on http://localhost:${config.port}`);
-    console.log(`[boot] Board:  /board?key=${config.passcode}`);
-    console.log(`[boot] Phone:  /phone?key=${config.passcode}`);
-    console.log(`[boot] Admin:  /admin?key=${config.passcode}`);
+    // The host laptop's address on the party wifi. `localhost` is no use to a
+    // guest holding a phone, and reading it off `ifconfig` mid-party is not a
+    // thing anyone wants to be doing.
+    const host = lanAddress() ?? 'localhost';
+    const base = `http://${host}:${config.port}`;
+
+    console.log(`[boot] War room listening on ${base}`);
+    console.log(`[boot] Board:  ${base}/board?key=${config.passcode}`);
+    console.log(`[boot] Phone:  ${base}/phone?key=${config.passcode}`);
+    console.log(`[boot] Admin:  ${base}/admin?key=${config.passcode}`);
+    if (host === 'localhost') {
+      console.log('[boot] Could not work out this machine\'s wifi address — guests');
+      console.log('[boot] will need it in place of "localhost".');
+    }
   });
 
   poller.start();

@@ -157,12 +157,48 @@ If the feed stalls mid-draft:
 The board shows a banner whenever it isn't confident it's current, so nobody in
 the room mistakes a frozen screen for a live one.
 
-## Deploying
+## Running it for the party
 
 Needs a persistent process — the poller runs continuously and WebSockets need a
 long-lived connection, so serverless won't work.
 
-**Fly.io:**
+### Off the host laptop, on the house wifi (what we're doing)
+
+Everyone is in one room, so the simplest thing that works is the laptop driving
+the TV. No hosting account, nothing to pay for, and the ESPN cookies never
+leave the machine.
+
+```bash
+npm run build     # once — `npm run dev` will NOT work for guests
+npm start
+```
+
+Boot prints the wifi address to share, e.g.:
+
+```
+[boot] Board:  http://10.0.0.47:3000/board?key=goraiders
+[boot] Phone:  http://10.0.0.47:3000/phone?key=goraiders
+```
+
+Board link goes on the TV, phone link goes in the group chat.
+
+Use `npm start`, not `npm run dev`: the dev server binds to localhost only, so
+phones cannot reach it. `npm start` serves the built site and the socket on one
+port, bound to every interface.
+
+Two things that will bite otherwise:
+
+- **Stop the laptop sleeping.** A suspended machine stops polling and drops
+  every socket. On macOS: `caffeinate -i npm start`, or set Energy Saver to
+  never sleep while plugged in. Closing the lid also suspends it.
+- **Let it through the firewall.** macOS prompts on first run to allow incoming
+  connections — say yes. If nobody sees the prompt, System Settings → Network →
+  Firewall → Options, and allow `node`.
+
+Worth a five-minute dry run on the actual party wifi before Saturday: build,
+start, and load the phone link on your own phone.
+
+### Fly.io, if you'd rather it be reachable from anywhere
 
 ```bash
 fly launch --no-deploy
@@ -175,9 +211,7 @@ machine stops polling and drops every socket.
 
 Any Docker host works too — the `Dockerfile` is a standard two-stage build.
 
-Deploy a few days early, not on draft day.
-
-Then share one link:
+Deploy a few days early, not on draft day. Then share one link:
 
 ```
 https://your-app.fly.dev/board?key=YOUR_PASSCODE
@@ -191,14 +225,19 @@ phones, and whoever's watching from another timezone.
 **Day before**
 - [ ] `npm run cache:players`
 - [ ] `npm run verify:espn` — confirm it still authenticates (cookies expire)
+- [ ] `npm run watch:espn` against an ESPN mock draft — the one untested thing
+- [ ] `npm run build && npm start` on the party wifi, then load the phone link
+      on your actual phone. Get the firewall prompt out of the way now.
 - [ ] Open `/board` on the actual TV and stand where people will sit. If you
       can't read it, the TV is further away than your laptop was.
 - [ ] Check the TV browser doesn't sleep after an hour
 
 **Draft day**
 - [ ] `npm run cache:players` again
+- [ ] `npm run build && npm start` (or `caffeinate -i npm start` so the laptop
+      stays awake) — note the wifi URL it prints
 - [ ] `/board` on the TV, fullscreen (F11)
-- [ ] Share `https://.../board?key=...` in the group chat
+- [ ] Share the `/phone?key=...` link in the group chat
 - [ ] Have `/admin` open on a laptop or phone — that's your escape hatch
 - [ ] Remote friend: same board link, plus FaceTime/Zoom on a tablet next to
       the TV so they're in the room rather than watching it
