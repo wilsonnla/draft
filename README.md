@@ -117,10 +117,27 @@ wrong: it pre-creates an empty slot for every pick in the draft (126 of them,
 with `playerId: -1`) before anyone has drafted, and it drafts in an order that
 is *not* team-id order.
 
-**Still worth doing once for real:** join an ESPN mock draft early in the week
-and run `npm run verify:espn` while it's in progress. That's the only way to
-confirm live picks actually show up, and if they don't, you'll want the days to
-lean on manual mode instead.
+## The one thing still untested
+
+Whether ESPN's draft endpoint updates *during* a live draft. Auto-follow rests
+entirely on it, and it cannot be rehearsed against the mock — it needs a real
+draft. Do this once before Saturday:
+
+1. In ESPN, join a mock draft (Fantasy Football → Mock Draft Lobby).
+2. Run the watcher against it, then draft:
+
+```bash
+LEAGUE_ID=<the mock league id> npm run watch:espn
+```
+
+It prints each pick as it appears, with the gap since the last one, and a
+verdict when you stop it with Ctrl-C. Picks that were already on the board when
+you started are excluded from the verdict — otherwise a finished draft would
+report "yes, it works" without proving anything.
+
+If picks show up within a few seconds of you making them, auto-follow works. If
+they never show up, `/admin` manual mode produces an identical board — practise
+it once, and you will not be learning it in front of everyone on Saturday.
 
 ## When ESPN misbehaves
 
